@@ -71,6 +71,8 @@ const BUILTINS: [string, MuscleGroup][] = [
   ['stair_climber', 'cardio'],
   ['incline_walk', 'cardio'],
   ['glute_kickback_machine', 'legs'],
+  ['back_extension_hold', 'back'],
+  ['back_extension_hold_single', 'back'],
 ]
 
 /** Adds any built-in exercises that are missing (first launch, or new ones in an update). */
@@ -87,6 +89,12 @@ export async function seedExercises() {
 export const exerciseName = (e: Exercise | undefined, t: T) =>
   !e ? '?' : e.name || (e.builtin ? t(`ex_${e.builtin}` as Key) : '?')
 
+/** Built-in variants that share another exercise's illustration. */
+const SHARED_IMAGE: Record<string, string> = {
+  back_extension_hold: 'back_extension',
+  back_extension_hold_single: 'back_extension',
+}
+
 /** Illustration for built-in exercises. */
 export const builtinImage = (e: Exercise) =>
-  e.builtin ? `${import.meta.env.BASE_URL}exercises/${e.builtin}.jpg` : undefined
+  e.builtin ? `${import.meta.env.BASE_URL}exercises/${SHARED_IMAGE[e.builtin] ?? e.builtin}.jpg` : undefined

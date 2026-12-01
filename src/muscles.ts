@@ -138,6 +138,17 @@ export const BUILTIN_MUSCLES: Record<string, MuscleShares> = {
     traps_upper: 0.1,
   },
   back_extension: { lower_back: 1, glute_max: 0.5, hamstrings_lateral: 0.5, hamstrings_medial: 0.5 },
+  // Holding the top position (Biering-Sørensen): mainly back extensor endurance.
+  back_extension_hold: { lower_back: 1, glute_max: 0.5, hamstrings_lateral: 0.5, hamstrings_medial: 0.5 },
+  // On one leg the hip extensors of that leg carry more, and the hip has to stay level.
+  back_extension_hold_single: {
+    lower_back: 1,
+    glute_max: 0.75,
+    hamstrings_lateral: 0.75,
+    hamstrings_medial: 0.75,
+    glute_med: 0.25,
+    obliques: 0.1,
+  },
   seated_row: ROW,
   db_row: ROW,
   row_machine: ROW,

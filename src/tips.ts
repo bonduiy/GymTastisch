@@ -4,7 +4,7 @@
  *
  * The cues follow the references in SOURCES; each exercise lists the ones it builds on.
  */
-export type SourceId = 'nsca' | 'essentials' | 'acsm' | 'mcgill' | 'schoenfeld' | 'contreras' | 'bini' | 'concept2'
+export type SourceId = 'nsca' | 'essentials' | 'acsm' | 'mcgill' | 'schoenfeld' | 'contreras' | 'bini' | 'concept2' | 'sorensen'
 
 export const SOURCES: Record<SourceId, string> = {
   nsca: 'NSCA – Exercise Technique Manual for Resistance Training, 3rd ed. Human Kinetics, 2016.',
@@ -18,6 +18,8 @@ export const SOURCES: Record<SourceId, string> = {
     'Contreras et al., A comparison of gluteus maximus, biceps femoris and vastus lateralis EMG activity in the back squat and barbell hip thrust. J Appl Biomech 31(6), 2015.',
   bini: 'Bini, Hume & Croft, Effects of bicycle saddle height on knee injury risk and cycling performance. Sports Med 41(6), 2011.',
   concept2: 'Concept2, Indoor rowing technique guide (catch, drive, finish, recovery).',
+  sorensen:
+    'Biering-Sørensen, Physical measurements as risk indicators for low-back trouble over a one-year period. Spine 9(2), 1984.',
 }
 
 export interface Tips {
@@ -516,6 +518,60 @@ export const TIPS: Record<string, ExerciseTips> = {
       how: ['Oberkörper mit geradem Rücken absenken, bis du die Dehnung in den Beinbeugern spürst.', 'Aufrichten, bis der Körper eine gerade Linie bildet, nicht weiter.'],
       feel: 'Unterer Rücken, Po und Beinbeuger.',
       avoid: ['Oben ins Hohlkreuz gehen', 'Mit Schwung hochkommen', 'Polster zu hoch, sodass du im Rücken statt in der Hüfte beugst'],
+    },
+  },
+  back_extension_hold: {
+    src: ['mcgill', 'sorensen', 'nsca'],
+    en: {
+      setup: [
+        'Same setup as the back extension: pad just below the hip bones, heels under the foot pads.',
+        'Arms crossed on the chest. For extra load, hold a plate against the chest.',
+      ],
+      how: [
+        'Rise until the body is in a straight line, then start the timer and hold still.',
+        'Breathe calmly and keep the back flat. Stop when you can no longer keep the line.',
+      ],
+      feel: 'Lower back, with glutes and hamstrings holding the hips.',
+      avoid: ['Arching past a straight line', 'Sinking slowly while the clock runs on', 'Holding the breath'],
+    },
+    de: {
+      setup: [
+        'Einstellung wie beim Rückenstrecker: Polster knapp unter die Hüftknochen, Fersen unter die Fußpolster.',
+        'Arme vor der Brust verschränken. Für Zusatzgewicht eine Hantelscheibe an die Brust drücken.',
+      ],
+      how: [
+        'Aufrichten, bis der Körper eine gerade Linie bildet, dann die Zeit starten und ruhig halten.',
+        'Gleichmäßig atmen, Rücken gerade. Aufhören, sobald du die Linie nicht mehr halten kannst.',
+      ],
+      feel: 'Unterer Rücken; Po und Beinbeuger halten die Hüfte.',
+      avoid: ['Oben ins Hohlkreuz gehen', 'Langsam absinken, während die Zeit weiterläuft', 'Luft anhalten'],
+    },
+  },
+  back_extension_hold_single: {
+    src: ['mcgill', 'sorensen', 'nsca'],
+    en: {
+      setup: [
+        'Same setup as the back extension. Hook one heel under the foot pad and let the other leg hang free or rest it on top.',
+        'Arms crossed on the chest. Start with less time than on two legs.',
+      ],
+      how: [
+        'Rise into a straight line and hold. Keep both hips level; the pelvis must not twist.',
+        'Do one set per leg, with the same time on both sides.',
+      ],
+      feel: 'Lower back, plus glute and hamstrings of the leg under the pad.',
+      avoid: ['Twisting the pelvis toward the free leg', 'Arching past a straight line', 'Very different times left and right'],
+    },
+    de: {
+      setup: [
+        'Einstellung wie beim Rückenstrecker. Eine Ferse unter das Fußpolster, das andere Bein frei hängen lassen oder oben ablegen.',
+        'Arme vor der Brust verschränken. Mit kürzerer Zeit beginnen als beidbeinig.',
+      ],
+      how: [
+        'In eine gerade Linie aufrichten und halten. Beide Hüftseiten bleiben auf einer Höhe, das Becken dreht nicht weg.',
+        'Pro Bein einen Satz, auf beiden Seiten gleich lange.',
+      ],
+      feel: 'Unterer Rücken, dazu Po und Beinbeuger des eingehakten Beins.',
+      avoid: ['Becken zum freien Bein hin aufdrehen', 'Oben ins Hohlkreuz gehen', 'Links und rechts sehr unterschiedlich lange halten'],
     },
   },
 
