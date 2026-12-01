@@ -10,6 +10,7 @@ import { ExerciseThumb, setLabel } from './ui'
 const MILESTONES = new Set([5, 10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500])
 
 const bestOf = (sets: WorkoutSet[]) => sets.reduce((m, s) => (s.weight > 0 ? Math.max(m, estimate1RM(s.weight, s.reps)) : m), 0)
+const holdOf = (sets: WorkoutSet[]) => sets.reduce((m, s) => Math.max(m, s.seconds ?? 0), 0)
 const volumeOf = (sets: WorkoutSet[]) => sets.reduce((v, s) => v + s.weight * s.reps, 0)
 
 interface Highlight {
@@ -51,6 +52,14 @@ export function WorkoutComplete({ workoutId, onClose }: { workoutId: string; onC
       // Most recent earlier session of this exercise.
       const lastId = before.reduce((a, b) => (b.createdAt > a.createdAt ? b : a)).workoutId
       const last = before.filter((s) => s.workoutId === lastId)
+      // Holds: the longest hold counts.
+      const longest = holdOf(mine)
+      if (longest > 0) {
+        const set = mine.reduce((a, b) => ((b.seconds ?? 0) > (a.seconds ?? 0) ? b : a))
+        if (longest > holdOf(before)) highlights.push({ exercise, kind: 'record', set })
+        else if (longest > holdOf(last)) highlights.push({ exercise, kind: 'improved', set })
+        continue
+      }
       if (best > 0 && best > bestOf(before)) highlights.push({ exercise, kind: 'record', set: top })
       else if (
         best > bestOf(last) ||

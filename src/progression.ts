@@ -1,4 +1,5 @@
 import type { Exercise } from './db'
+import { isHold } from './hold'
 import { DEFAULT_LB_STEP, fromUnit, stepAbove, stepBelow, toUnit, unitFor } from './units'
 
 export type Verdict = 'up' | 'down' | 'keep'
@@ -21,6 +22,8 @@ const BODYWEIGHT = new Set([
   'dips',
   'lunge',
   'back_extension',
+  'back_extension_hold',
+  'back_extension_hold_single',
   'plank',
   'crunch',
   'hanging_leg_raise',
@@ -50,8 +53,8 @@ export function suggestedWeight(weight: number, verdict: Verdict, step: number) 
   return Math.round(next * 100) / 100
 }
 
-/** Cardio machines don't use weights, so they skip progression. */
-export const usesProgression = (e: Exercise) => e.group !== 'cardio'
+/** Cardio and holds aren't counted in reps, so they skip the rep-range progression. */
+export const usesProgression = (e: Exercise) => e.group !== 'cardio' && !isHold(e)
 
 /**
  * Weight for next time in kg. Pound stacks move exactly one step on the stack
