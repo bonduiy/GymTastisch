@@ -170,7 +170,7 @@ export function StartScreen() {
           </button>
         )}
       </div>
-      {sorting && <p className="muted small">{t('rotationHint')}</p>}
+      <p className="muted small">{t(sorting ? 'rotationHint' : 'pickAnyHint')}</p>
       <ul className="list plan-list">
         {plans.map((p, i) => (
           <li key={p.id}>
