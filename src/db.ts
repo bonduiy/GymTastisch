@@ -44,6 +44,8 @@ export interface Exercise {
   weightStepLb?: number
   /** Done with body weight; logged weight is extra load. Built-ins have a default. */
   bodyweight?: boolean
+  /** Held for time (isometric) instead of reps; built-in holds have a default. */
+  hold?: boolean
   /** Cardio only: the value logged next to the time; 'none' logs time only. */
   cardioMetric?: CardioMetric | 'none'
   archived?: boolean
@@ -85,6 +87,8 @@ export interface WorkoutSet {
   minutes?: number
   /** Cardio: the exercise's second value, e.g. speed or incline (see cardio.ts). */
   value?: number
+  /** Hold: seconds held (reps are then 0, weight is extra load). */
+  seconds?: number
   createdAt: number
 }
 
@@ -178,7 +182,7 @@ export const uid = () =>
 
 /** Epley estimate of the one-rep max. */
 export const estimate1RM = (weight: number, reps: number) =>
-  reps <= 1 ? weight : weight * (1 + reps / 30)
+  reps <= 0 ? 0 : reps === 1 ? weight : weight * (1 + reps / 30)
 
 /** Current time on a workout's clock. A workout for an earlier day runs from its start, within that day. */
 export function workoutNow(w: Workout) {

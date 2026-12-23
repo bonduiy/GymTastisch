@@ -5,6 +5,7 @@ import { useI18n, type Key } from '../i18n'
 import { useNav } from '../nav'
 import { exerciseName } from '../seed'
 import { useSettings } from '../settings'
+import { isHold } from '../hold'
 import { CARDIO_METRICS, cardioMetric, isCardio, METRIC_INFO, type CardioMetric } from '../cardio'
 import { Chart } from './Chart'
 import { CategoryFilter, groupByMuscle, SearchField, useExerciseList, type Category } from './ExercisePicker'
@@ -89,6 +90,7 @@ export function ExerciseForm({
   const [weightStep, setWeightStep] = useState<number | undefined>(exercise?.weightStep)
   const [weightStepLb, setWeightStepLb] = useState<number | undefined>(exercise?.weightStepLb)
   const [bodyweight, setBodyweight] = useState(exercise ? isBodyweight(exercise) : false)
+  const [hold, setHold] = useState(exercise ? isHold(exercise) : false)
   const [metric, setMetric] = useState<CardioMetric | 'none'>((exercise && cardioMetric(exercise)) ?? 'none')
   const defaultStep = stepFor(
     { ...(exercise ?? { id: '', group, createdAt: 0 }), unit, weightStep: undefined, weightStepLb: undefined },
@@ -112,6 +114,7 @@ export function ExerciseForm({
       weightStepLb,
       unit,
       bodyweight,
+      hold: group === 'cardio' ? exercise?.hold : hold,
       cardioMetric: group === 'cardio' ? metric : exercise?.cardioMetric,
     }
     if (exercise) {
@@ -207,6 +210,13 @@ export function ExerciseForm({
           <>
             <label className="switch-row">
               <span className="grow">
+                {t('holdExercise')}
+                <small className="block muted">{t('holdHint')}</small>
+              </span>
+              <input type="checkbox" className="switch" checked={hold} onChange={(e) => setHold(e.target.checked)} />
+            </label>
+            <label className="switch-row">
+              <span className="grow">
                 {t('bodyweightExercise')}
                 <small className="block muted">{t('bodyweightHint')}</small>
               </span>
@@ -300,6 +310,8 @@ interface Session {
   /** Cardio: minutes in this session and the highest second value. */
   minutes: number
   value: number
+  /** Hold: longest hold in this session, in seconds. */
+  seconds: number
 }
 
 export function ExerciseDetail({ id, onBack }: { id: string; onBack: () => void }) {
@@ -316,7 +328,7 @@ export function ExerciseDetail({ id, onBack }: { id: string; onBack: () => void 
     for (const s of sets ?? []) {
       let x = map.get(s.workoutId)
       if (!x)
-        map.set(s.workoutId, (x = { workoutId: s.workoutId, date: s.createdAt, sets: [], top: 0, e1rm: 0, volume: 0, minutes: 0, value: 0 }),
+        map.set(s.workoutId, (x = { workoutId: s.workoutId, date: s.createdAt, sets: [], top: 0, e1rm: 0, volume: 0, minutes: 0, value: 0, seconds: 0 }),
         )
       x.sets.push(s)
       x.top = Math.max(x.top, s.weight)
@@ -324,6 +336,7 @@ export function ExerciseDetail({ id, onBack }: { id: string; onBack: () => void 
       x.volume += s.weight * s.reps
       x.minutes += s.minutes ?? 0
       x.value = Math.max(x.value, s.value ?? 0)
+      x.seconds = Math.max(x.seconds, s.seconds ?? 0)
     }
     return [...map.values()]
   }, [sets])
@@ -374,6 +387,29 @@ export function ExerciseDetail({ id, onBack }: { id: string; onBack: () => void 
       <h2>{t('progress')}</h2>
       {!sessions.length ? (
         <p className="muted">{t('noHistory')}</p>
+      ) : isHold(exercise) ? (
+        <>
+          <div className="stats">
+            <div>
+              <span className="stat-value">{sessions.reduce((m, s) => Math.max(m, s.seconds), 0)}</span>
+              <span className="muted small">{t('longestHold')}</span>
+            </div>
+            <div>
+              <span className="stat-value">{fmt(Math.round(top * 10) / 10, lang)}</span>
+              <span className="muted small">{t('topWeight')} (kg)</span>
+            </div>
+            <div>
+              <span className="stat-value">{sessions.length}</span>
+              <span className="muted small">{t('sessions')}</span>
+            </div>
+          </div>
+          <h3 className="group-title">{t('holdTime')}</h3>
+          <Chart
+            points={sessions.filter((s) => s.seconds > 0).map((s) => ({ x: s.date, y: s.seconds, label: shortDate(s.date) }))}
+            format={(v) => `${Math.round(v)} s`}
+          />
+          {history}
+        </>
       ) : cardio ? (
         <>
           <div className="stats">

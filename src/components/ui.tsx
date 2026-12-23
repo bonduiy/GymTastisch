@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cardioMetric, isTimed, METRIC_INFO } from '../cardio'
 import { db, type Exercise, type WorkoutSet } from '../db'
+import { formatSeconds, isHoldSet } from '../hold'
 import { useI18n, type Lang, type T } from '../i18n'
 import { isBodyweight } from '../progression'
 import { builtinImage } from '../seed'
@@ -14,7 +15,6 @@ import {
   snapToStep,
   stepAbove,
   stepBelow,
-  toPoundGrid,
   toUnit,
   unitFor,
   type WeightUnit,
@@ -145,11 +145,17 @@ export function WeightStepper({
     if (unit === 'lb') onChange(fromUnit(dir > 0 ? stepAbove(lb, step) : stepBelow(lb, step), 'lb'))
     else onChange(round(Math.max(0, dir > 0 ? stepAbove(value, step) : stepBelow(value, step))))
   }
-  // Switching to pounds puts the weight on the nearest pin.
+  // Switching to pounds puts the weight on the nearest pin; switching to kg drops the pound decimals.
   const switchUnit = async (u: WeightUnit) => {
     if (!exercise || u === unit) return
     await db.exercises.update(exercise.id, { unit: u })
     if (u === 'lb') onChange(fromUnit(snapToStep(lb, exercise.weightStepLb ?? DEFAULT_LB_STEP), 'lb'))
+    else onChange(Math.round(value * 10) / 10)
+  }
+  // Typing a weight in one unit makes that the exercise's unit, so − and + and next time's suggestion follow it.
+  const typed = async (v: number, u: WeightUnit) => {
+    if (exercise && u !== unit) await db.exercises.update(exercise.id, { unit: u })
+    onChange(u === 'lb' ? fromUnit(v, 'lb') : round(v))
   }
   return (
     <div className="stepper weight-stepper">
@@ -164,14 +170,14 @@ export function WeightStepper({
             unit="kg"
             active={unit === 'kg'}
             label={label}
-            onCommit={(v) => onChange(unit === 'lb' ? toPoundGrid(v) : round(v))}
+            onCommit={(v) => void typed(v, 'kg')}
           />
           <UnitField
             value={lb}
             unit="lb"
             active={unit === 'lb'}
             label={label}
-            onCommit={(v) => onChange(fromUnit(v, 'lb'))}
+            onCommit={(v) => void typed(v, 'lb')}
           />
         </div>
         <button type="button" onClick={() => move(1)} aria-label={`${label} +`}>
@@ -215,6 +221,7 @@ function UnitField({
   const [text, setText] = useState(fmt(value, lang))
   useEffect(() => setText(fmt(value, lang)), [value, lang])
   const commit = (s: string) => {
+    if (s === fmt(value, lang)) return // only looked at, not changed
     const n = parseFloat(s.replace(',', '.'))
     if (!Number.isNaN(n) && n >= 0) onCommit(n)
     else setText(fmt(value, lang))
@@ -248,11 +255,15 @@ export const metricText = (e: Exercise, value: number, t: T, lang: Lang) => {
   return unit ? `${fmt(value, lang)} ${unit}` : `${t(`metric_${metric}`)} ${fmt(value, lang)}`
 }
 
-/** One logged set as text: "60 kg × 10", or "30 min · 6 km/h" for cardio. */
+/** One logged set as text: "60 kg × 10", "30 min · 6 km/h" for cardio, "10 kg · 45 s" for a hold. */
 export const setLabel = (s: WorkoutSet, e: Exercise | undefined, t: T, lang: Lang) => {
   if (isTimed(s)) {
     const extra = e && s.value !== undefined ? metricText(e, s.value, t, lang) : ''
     return `${fmt(s.minutes!, lang)} min${extra ? ` · ${extra}` : ''}`
+  }
+  if (isHoldSet(s)) {
+    const time = formatSeconds(s.seconds!)
+    return s.weight > 0 ? `${formatWeight(s.weight, e ? unitFor(e) : 'kg', lang)} · ${time}` : time
   }
   const unit = e ? unitFor(e) : 'kg'
   return setText(s.weight, s.reps, lang, e && isBodyweight(e) ? t('bodyweightShort') : '0 kg', unit)

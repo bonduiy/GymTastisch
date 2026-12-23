@@ -12,7 +12,8 @@ import {
   type Workout,
   type WorkoutSet,
 } from '../db'
-import { setKeepAwake, unlockAudio } from '../device'
+import { beep, setKeepAwake, unlockAudio } from '../device'
+import { clock, DEFAULT_HOLD_SECONDS, formatSeconds, isHold, isHoldSet, isOneSided } from '../hold'
 import { useI18n } from '../i18n'
 import { scrollToTop, useNav } from '../nav'
 import { exerciseName } from '../seed'
@@ -206,8 +207,9 @@ function ExerciseRow({ workout, exerciseId, onOpen }: { workout: Workout; exerci
   const bw = isBodyweight(exercise)
   const weight = sets.at(-1)?.weight ?? exercise.workingWeight
   const cardio = isCardio(exercise)
+  const hold = isHold(exercise)
   const unit = unitFor(exercise)
-  const weightText = cardio
+  const weightText = cardio || hold
     ? undefined
     : weight === undefined
       ? undefined
@@ -227,7 +229,7 @@ function ExerciseRow({ workout, exerciseId, onOpen }: { workout: Workout; exerci
           <span className="muted small">
             {!done
               ? t('notStarted')
-              : cardio
+              : cardio || hold
                 ? sets.map((s) => setLabel(s, exercise, t, lang)).join(' · ')
                 : sets.length === 1
                   ? t('oneSet')
@@ -253,11 +255,13 @@ interface FocusProps {
   onBack: () => void
 }
 
-/** Focused page for one exercise: cardio logs time, everything else weight and reps. */
+/** Focused page for one exercise: cardio logs time, holds seconds, everything else weight and reps. */
 function ExerciseFocus(props: FocusProps) {
   const exercise = useLiveQuery(() => db.exercises.get(props.exerciseId), [props.exerciseId])
   if (!exercise) return null
-  return isCardio(exercise) ? <CardioFocus {...props} exercise={exercise} /> : <StrengthFocus {...props} exercise={exercise} />
+  if (isCardio(exercise)) return <CardioFocus {...props} exercise={exercise} />
+  if (isHold(exercise)) return <HoldFocus {...props} exercise={exercise} />
+  return <StrengthFocus {...props} exercise={exercise} />
 }
 
 /** Removes the exercise and its sets from the workout. */
@@ -627,6 +631,250 @@ function CardioFocus({ workout, exerciseId, onBack, exercise }: FocusProps & { e
   )
 }
 
+const holdKey = (workoutId: string, exerciseId: string) => `gymtastisch.hold.${workoutId}.${exerciseId}`
+
+/** Start time of a running hold, kept so the stopwatch survives leaving the page or a reload. */
+function loadHoldStart(key: string) {
+  try {
+    const v = Number(localStorage.getItem(key))
+    return v > 0 ? v : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function saveHoldStart(key: string, at?: number) {
+  try {
+    if (at) localStorage.setItem(key, String(at))
+    else localStorage.removeItem(key)
+  } catch {
+    // ignore
+  }
+}
+
+/** Isometric hold: a stopwatch measures how long you hold, with optional extra weight. */
+function HoldFocus({ workout, exerciseId, onBack, exercise }: FocusProps & { exercise: Exercise }) {
+  const { t, lang } = useI18n()
+  const { settings } = useSettings()
+  const rest = useRest()
+  const sets = useLiveQuery(
+    () => db.sets.where({ workoutId: workout.id, exerciseId }).sortBy('createdAt'),
+    [workout.id, exerciseId],
+  )
+  const before = workout.trackedAt ? workout.startedAt : undefined
+  const previous = useLiveQuery(() => lastSessionSets(exerciseId, workout.id, before), [exerciseId, workout.id, before])
+
+  const key = holdKey(workout.id, exerciseId)
+  const [startedAt, setStartedAt] = useState(() => loadHoldStart(key))
+  const [now, setNow] = useState(Date.now())
+  const [weight, setWeight] = useState<number>()
+  const [seconds, setSeconds] = useState<number>()
+  const [editingWeight, setEditingWeight] = useState(false)
+  // A workout for an earlier day can't be timed live.
+  const [manual, setManual] = useState(!!workout.trackedAt)
+  const [editing, setEditing] = useState<WorkoutSet>()
+  const [beat, setBeat] = useState<string>()
+  const beeped = useRef(false)
+
+  // Extra weight: today's last set, else the saved weight, else last time, else none.
+  useEffect(() => {
+    if (!sets || !previous || weight !== undefined) return
+    setWeight(sets.at(-1)?.weight ?? exercise.workingWeight ?? previous[0]?.weight ?? 0)
+  }, [sets, previous, exercise, weight])
+
+  const setIndex = sets?.length ?? 0
+  const prevHolds = previous?.filter(isHoldSet) ?? []
+  // The same set last time is the time to beat.
+  const target = prevHolds[setIndex]?.seconds ?? prevHolds.at(-1)?.seconds
+  useEffect(() => {
+    if (!sets || !previous) return
+    setSeconds(target ?? sets.at(-1)?.seconds ?? DEFAULT_HOLD_SECONDS)
+  }, [setIndex, sets, previous, target])
+
+  const elapsed = startedAt ? Math.max(0, (now - startedAt) / 1000) : 0
+  useEffect(() => {
+    if (!startedAt) return
+    beeped.current = false
+    const id = setInterval(() => setNow(Date.now()), 200)
+    return () => clearInterval(id)
+  }, [startedAt])
+  // One beep when you hold longer than last time.
+  useEffect(() => {
+    if (startedAt && target && elapsed >= target && !beeped.current) {
+      beeped.current = true
+      beep()
+    }
+  }, [startedAt, target, elapsed])
+
+  if (!sets || !previous || weight === undefined || seconds === undefined) return null
+  const step = stepFor(exercise, settings.weightStep)
+  const unit = unitFor(exercise)
+  const running = !!startedAt
+
+  const save = async (secs: number) => {
+    unlockAudio()
+    await db.sets.add({
+      id: uid(),
+      workoutId: workout.id,
+      exerciseId,
+      weight,
+      reps: 0,
+      seconds: secs,
+      createdAt: workoutNow(workout),
+    })
+    // Next time starts with the same extra weight.
+    if (weight !== exercise.workingWeight) await db.exercises.update(exerciseId, { workingWeight: weight })
+    if (!workout.trackedAt) rest.start(exercise.restSeconds ?? settings.defaultRest)
+    setEditingWeight(false)
+    const prev = prevHolds[sets.length]
+    if (prev?.seconds !== undefined && prev.weight <= weight && secs > prev.seconds) {
+      setBeat(t('beatSeconds', { n: secs - prev.seconds }))
+      setTimeout(() => setBeat(undefined), 3500)
+    } else if (prev && weight > prev.weight) {
+      setBeat(t('beatWeight', { kg: formatWeight(weight - prev.weight, unit, lang) }))
+      setTimeout(() => setBeat(undefined), 3500)
+    }
+  }
+
+  const start = () => {
+    unlockAudio()
+    rest.stop()
+    const at = Date.now()
+    saveHoldStart(key, at)
+    setNow(at)
+    setStartedAt(at)
+  }
+
+  const stopAndSave = async () => {
+    const secs = Math.round((Date.now() - (startedAt ?? Date.now())) / 1000)
+    saveHoldStart(key)
+    setStartedAt(undefined)
+    if (secs > 0) await save(secs)
+  }
+
+  const cancel = () => {
+    saveHoldStart(key)
+    setStartedAt(undefined)
+  }
+
+  const remove = async () => {
+    saveHoldStart(key)
+    if (await removeFromWorkout(workout, exerciseId, sets.length > 0, t('discardConfirm'))) onBack()
+  }
+
+  return (
+    <div className="page focus">
+      <FocusHeader exerciseId={exerciseId} onBack={onBack} />
+
+      <div className="focus-hero">
+        <ExerciseThumb exercise={exercise} className="focus-img" />
+        <div className="min0">
+          <h1 className="focus-title">{exerciseName(exercise, t)}</h1>
+          <div className="meta-row">
+            {isOneSided(exercise) && (
+              <span className="meta-chip goal">
+                <Icon name="target" size={15} /> {t('holdOneSide')}
+              </span>
+            )}
+            <TipsChip exercise={exercise} />
+          </div>
+        </div>
+      </div>
+      {exercise.notes && <p className="muted small">{exercise.notes}</p>}
+
+      <section className="card focus-card">
+        <div className="set-head">
+          <h2 className="focus-q">{t('setN', { n: sets.length + 1 })}</h2>
+          <button className="weight-pill" onClick={() => setEditingWeight(!editingWeight)}>
+            {weight > 0 ? formatWeight(weight, unit, lang) : t('bodyweightShort')}
+            {unit === 'lb' && weight > 0 && <span className="weight-pill-alt">{fmt(toUnit(weight, unit), lang)} lb</span>}
+            <span className="weight-pill-action">
+              <Icon name="pencil" size={13} /> {t('change')}
+            </span>
+          </button>
+        </div>
+        {editingWeight && (
+          <WeightStepper exercise={exercise} label={t('addedWeight')} value={weight} onChange={setWeight} step={step} />
+        )}
+
+        {manual ? (
+          <>
+            <Stepper label={t('holdSeconds')} value={seconds} onChange={setSeconds} step={5} />
+            <button className="btn primary full big" onClick={() => save(seconds)} disabled={seconds <= 0}>
+              <Icon name="check" size={20} /> {t('saveSetN', { n: sets.length + 1 })}
+            </button>
+          </>
+        ) : (
+          <>
+            <div className={`hold-clock ${running ? 'running' : ''} ${target && elapsed >= target ? 'beaten' : ''}`}>
+              {clock(elapsed)}
+            </div>
+            <p className="muted small hold-target">
+              {target && elapsed >= target ? t('holdBeaten') : target ? t('holdTarget', { time: formatSeconds(target) }) : ' '}
+            </p>
+            {running ? (
+              <>
+                <button className="btn primary full big" onClick={stopAndSave}>
+                  <Icon name="check" size={20} /> {t('holdStop')}
+                </button>
+                <button className="btn ghost full" onClick={cancel}>
+                  {t('cancel')}
+                </button>
+              </>
+            ) : (
+              <>
+                <button className="btn primary full big" onClick={start}>
+                  <Icon name="clock" size={20} /> {t('holdStart')}
+                </button>
+                <button className="btn ghost full" onClick={() => setManual(true)}>
+                  <Icon name="pencil" size={16} /> {t('holdManual')}
+                </button>
+              </>
+            )}
+          </>
+        )}
+        {beat && (
+          <div className="beat-badge">
+            <Icon name="trendUp" size={18} /> {beat}
+          </div>
+        )}
+      </section>
+
+      {!!sets.length && (
+        <ol className="sets">
+          {sets.map((s, i) => (
+            <li key={s.id}>
+              <button onClick={() => setEditing(s)}>
+                <span className="set-no">{i + 1}</span>
+                <span className="grow">{setLabel(s, exercise, t, lang)}</span>
+                <Icon name="check" size={18} className="set-check" />
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <p className="muted small last-time">
+        <Icon name="history" size={15} />
+        {previous.length
+          ? `${t('lastTime')}: ${previous.map((s) => setLabel(s, exercise, t, lang)).join(' · ')}`
+          : t('firstTime')}
+      </p>
+
+      {!!sets.length && !running && (
+        <button className="btn secondary full" onClick={onBack}>
+          <Icon name="check" size={18} /> {t('exerciseDone')}
+        </button>
+      )}
+      <button className="btn ghost full danger-text" onClick={remove}>
+        {t('removeFromWorkout')}
+      </button>
+
+      {editing && <EditSetSheet set={editing} exercise={exercise} onClose={() => setEditing(undefined)} />}
+    </div>
+  )
+}
+
 /**
  * Shown after the first set. The suggested weight for the next workout (never this one) is already saved;
  * closing the prompt keeps what it shows, only "keep" goes back to today's weight.
@@ -725,7 +973,9 @@ export function EditSetSheet({ set, exercise, onClose }: { set: WorkoutSet; exer
   const [reps, setReps] = useState(set.reps)
   const [minutes, setMinutes] = useState(set.minutes ?? 0)
   const [value, setValue] = useState(set.value ?? 0)
+  const [seconds, setSeconds] = useState(set.seconds ?? 0)
   const timed = isTimed(set)
+  const hold = isHoldSet(set)
   const metric = exercise && cardioMetric(exercise)
   return (
     <Sheet title={`${t('editSet')}${exercise ? ` · ${exerciseName(exercise, t)}` : ''}`} onClose={onClose}>
@@ -745,18 +995,25 @@ export function EditSetSheet({ set, exercise, onClose }: { set: WorkoutSet; exer
         <div className="entry">
           <WeightStepper
             exercise={exercise}
-            label={t(exercise && isBodyweight(exercise) ? 'addedWeight' : 'weight')}
+            label={t(hold || (exercise && isBodyweight(exercise)) ? 'addedWeight' : 'weight')}
             value={weight}
             onChange={setWeight}
             step={exercise ? stepFor(exercise, settings.weightStep) : settings.weightStep}
           />
-          <Stepper label={t('reps')} value={reps} onChange={setReps} step={1} />
+          {hold ? (
+            <Stepper label={t('holdSeconds')} value={seconds} onChange={setSeconds} step={5} />
+          ) : (
+            <Stepper label={t('reps')} value={reps} onChange={setReps} step={1} />
+          )}
         </div>
       )}
       <button
         className="btn primary full"
         onClick={async () => {
-          await db.sets.update(set.id, timed ? { minutes, value: metric ? value : set.value } : { weight, reps })
+          await db.sets.update(
+            set.id,
+            timed ? { minutes, value: metric ? value : set.value } : hold ? { weight, seconds } : { weight, reps },
+          )
           onClose()
         }}
       >
