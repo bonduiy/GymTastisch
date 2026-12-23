@@ -4,6 +4,7 @@ import { useI18n } from '../i18n'
 import { useSettings, type Settings } from '../settings'
 import { reloadApp } from '../update'
 import { mmss } from './ExercisesView'
+import { ask, notify } from './Dialog'
 import { Icon } from './Icon'
 import { fmt, STEP_OPTIONS } from './ui'
 
@@ -173,12 +174,12 @@ export function SettingsView() {
               onChange={async (e) => {
                 const f = e.target.files?.[0]
                 e.target.value = ''
-                if (!f || !confirm(t('importConfirm'))) return
+                if (!f || !(await ask(t('importConfirm'), { confirmLabel: t('replace'), danger: true }))) return
                 try {
                   await importBackup(f)
-                  alert(t('importDone'))
+                  notify(t('importDone'))
                 } catch {
-                  alert(t('importFailed'))
+                  notify(t('importFailed'), 'error')
                 }
               }}
             />

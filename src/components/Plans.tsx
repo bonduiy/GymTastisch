@@ -1,12 +1,14 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { dayKey, db, MAX_PLANS, uid, type Plan, type Workout } from '../db'
+import { activeWorkout, dayKey, db, MAX_PLANS, uid, type Plan, type Workout } from '../db'
 import { unlockAudio } from '../device'
-import { useI18n } from '../i18n'
+import { useI18n, type Key } from '../i18n'
+import type { MuscleArea } from '../muscles'
 import { exerciseName } from '../seed'
-import { nextInRotation, rotateFrom } from '../rotation'
+import { nextInRotation, RECOVERY_HOURS, rotateFrom, suggestNext } from '../rotation'
 import { useSettings } from '../settings'
 import { DAY, weekStart, weekStreak, workoutsPerWeek } from '../weeks'
+import { ask, notify } from './Dialog'
 import { ExercisePicker } from './ExercisePicker'
 import { WorkoutSummary } from './HistoryView'
 import { Icon } from './Icon'
@@ -16,12 +18,16 @@ import { ExerciseThumb, Sheet } from './ui'
 export async function startWorkout(plan?: Plan, day?: Date) {
   unlockAudio()
   const now = Date.now()
-  await db.workouts.add({
-    id: uid(),
-    startedAt: day ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), 18).getTime() : now,
-    trackedAt: day ? now : undefined,
-    exerciseIds: plan ? [...plan.exerciseIds] : [],
-    planId: plan?.id,
+  await db.transaction('rw', db.workouts, async () => {
+    // A quick double tap must not open a second workout next to the first.
+    if (await activeWorkout()) return
+    await db.workouts.add({
+      id: uid(),
+      startedAt: day ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), 18).getTime() : now,
+      trackedAt: day ? now : undefined,
+      exerciseIds: plan ? [...plan.exerciseIds] : [],
+      planId: plan?.id,
+    })
   })
 }
 
@@ -40,16 +46,26 @@ export function StartScreen() {
     [],
   )
   const restToday = useLiveQuery(async () => !!(await db.restdays.get(dayKey())), [])
+  // Sets of the last few days tell which muscles are still recovering.
+  const recentSets = useLiveQuery(
+    () =>
+      db.sets
+        .where('createdAt')
+        .above(Date.now() - 2 * RECOVERY_HOURS * 3_600_000)
+        .toArray(),
+    [],
+  )
   const [editing, setEditing] = useState<Plan | 'new'>()
   const [sorting, setSorting] = useState(false)
-  if (!plans || !exercises || !done || restToday === undefined) return null
+  if (!plans || !exercises || !done || restToday === undefined || !recentSets) return null
 
   const byId = new Map(exercises.map((e) => [e.id, e]))
   const locale = lang === 'de' ? 'de-DE' : 'en-GB'
   const lastDone = new Map<string, number>()
   for (const w of done) if (w.planId && !lastDone.has(w.planId)) lastDone.set(w.planId, w.startedAt)
 
-  const next = nextInRotation(plans, done)
+  const suggestion = suggestNext(plans, done, recentSets, byId)
+  const next = suggestion?.plan
   const startOfToday = new Date().setHours(0, 0, 0, 0)
   const trainedToday = done.some((w) => w.startedAt >= startOfToday)
   const eyebrow = trainedToday ? t('nextAfterToday') : restToday ? t('nextAfterRest') : t('upNext')
@@ -127,7 +143,7 @@ export function StartScreen() {
               <Icon name="pencil" size={20} />
             </button>
           </div>
-          {plans.length > 1 && <RotationTrack plans={plans} next={next} />}
+          {plans.length > 1 && suggestion && <RecoveryNote recovery={suggestion.recovery} rested={suggestion.rested} />}
           <p className="muted small">
             {(next.exerciseIds.length === 1 ? t('oneExercise') : t('nExercises', { n: next.exerciseIds.length }))} · {when(next)}
           </p>
@@ -154,7 +170,7 @@ export function StartScreen() {
           </button>
         )}
       </div>
-      {sorting && <p className="muted small">{t('rotationHint')}</p>}
+      <p className="muted small">{t(sorting ? 'rotationHint' : 'pickAnyHint')}</p>
       <ul className="list plan-list">
         {plans.map((p, i) => (
           <li key={p.id}>
@@ -218,15 +234,18 @@ export function StartScreen() {
   )
 }
 
-/** Where the next training day sits in the rotation: one segment per day. */
-function RotationTrack({ plans, next }: { plans: Plan[]; next: Plan }) {
+/** Why this session is suggested: how rested its main muscles are. */
+function RecoveryNote({ recovery, rested }: { recovery: number; rested: MuscleArea[] }) {
   const { t } = useI18n()
-  const at = plans.indexOf(next)
+  const areas = rested.slice(0, 3).map((a) => t(`area_${a}` as Key))
   return (
-    <div className="rotation" role="img" aria-label={t('rotationPos', { n: at + 1, total: plans.length })}>
-      {plans.map((p, i) => (
-        <span key={p.id} className={`rotation-seg ${i < at ? 'past' : ''} ${i === at ? 'now' : ''}`} />
-      ))}
+    <div className="recovery">
+      <div className="recovery-bar" role="img" aria-label={t('recoveryPct', { n: Math.round(recovery * 100) })}>
+        <span style={{ width: `${Math.round(recovery * 100)}%` }} />
+      </div>
+      <span className="muted small">
+        {areas.length ? t('restedAreas', { areas: areas.join(', ') }) : t('recoveryPct', { n: Math.round(recovery * 100) })}
+      </span>
     </div>
   )
 }
@@ -396,6 +415,10 @@ function LogPastSheet({
 
   // Open a finished workout again to change it; its clock continues where it ended.
   const reopen = async (w: Workout) => {
+    if (await activeWorkout()) {
+      notify(t('finishCurrentFirst'), 'error')
+      return onClose()
+    }
     const trackedAt = isToday && !w.trackedAt ? undefined : Date.now() - ((w.endedAt ?? w.startedAt) - w.startedAt)
     await db.workouts.update(w.id, { endedAt: undefined, trackedAt })
     onClose()
@@ -497,7 +520,7 @@ function PlanEditor({ plan, count, onClose }: { plan?: Plan; count: number; onCl
   }
 
   const remove = async () => {
-    if (!plan || !confirm(t('deleteDayConfirm'))) return
+    if (!plan || !(await ask(t('deleteDayConfirm'), { confirmLabel: t('delete'), danger: true }))) return
     await db.plans.delete(plan.id)
     onClose()
   }

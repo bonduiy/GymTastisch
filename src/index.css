@@ -267,8 +267,24 @@ main.with-rest {
   width: 100%;
 }
 
+.btn.danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.btn.danger:active {
+  filter: brightness(0.92);
+}
+
 .btn:disabled {
   opacity: 0.4;
+}
+
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.tabbar button:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
 }
 
 .danger-text {
@@ -1141,9 +1157,27 @@ main.with-rest {
   color: var(--muted);
 }
 
+.tabbar button svg {
+  width: 52px;
+  height: 30px;
+  padding: 3px 14px;
+  border-radius: 999px;
+  transition:
+    background-color 0.2s ease,
+    transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tabbar button:active svg {
+  transform: scale(0.9);
+}
+
 .tabbar button.active {
   color: var(--accent-ink);
   font-weight: 650;
+}
+
+.tabbar button.active svg {
+  background: var(--accent-soft);
 }
 
 /* ---------- Sheet ---------- */
@@ -2399,28 +2433,6 @@ select {
   font-size: 13px;
 }
 
-/* ---------- Rotation ---------- */
-.rotation {
-  display: flex;
-  gap: 4px;
-  margin: 2px 0 2px;
-}
-
-.rotation-seg {
-  flex: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--surface-3);
-}
-
-.rotation-seg.past {
-  background: color-mix(in srgb, var(--accent-ink) 40%, var(--surface-3));
-}
-
-.rotation-seg.now {
-  background: var(--accent-ink);
-}
-
 .next-tag {
   margin-left: 8px;
   padding: 2px 7px;
@@ -2774,4 +2786,193 @@ h1 {
   text-align: center;
   margin: 0;
   min-height: 1.4em;
+}
+
+/* ---------- In-app dialog and toast ---------- */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.5);
+  animation: fade 0.15s ease-out;
+}
+
+.dialog {
+  width: 100%;
+  max-width: 340px;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: 22px 18px 18px;
+  box-shadow: var(--shadow);
+  animation: dialog-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.dialog p {
+  margin: 0 4px 20px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.dialog-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@keyframes dialog-in {
+  from {
+    transform: scale(0.94);
+    opacity: 0;
+  }
+}
+
+.toast {
+  position: fixed;
+  z-index: 90;
+  left: 50%;
+  top: calc(env(safe-area-inset-top) + 12px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 11px 16px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow: var(--shadow);
+  animation: toast-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.toast.ok svg {
+  color: var(--accent);
+}
+
+.toast.error svg {
+  color: var(--danger);
+}
+
+@media (prefers-color-scheme: light) {
+  .toast.ok svg {
+    color: #b5dc4a;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    transform: translate(-50%, -16px);
+    opacity: 0;
+  }
+}
+
+/* ---------- Page transitions ---------- */
+.page {
+  animation: page-in 0.22s ease-out;
+}
+
+/* Opacity only: a transform here would make fixed children (summary, bars) scroll with the page. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page,
+  .dialog,
+  .toast,
+  .dialog-backdrop {
+    animation: none;
+  }
+}
+
+/* ---------- Workout progress ---------- */
+.workout-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.workout-progress-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.workout-progress-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ---------- History months ---------- */
+.month-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+.month-title .muted {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.page > .stack:first-of-type .month-title {
+  margin-top: 0;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--muted);
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.empty-state p {
+  margin: 0;
+}
+
+.elapsed {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Recovery of the suggested session ---------- */
+.recovery {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recovery-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.recovery-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-ink);
 }

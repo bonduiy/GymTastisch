@@ -9,6 +9,7 @@ import { isHold } from '../hold'
 import { CARDIO_METRICS, cardioMetric, isCardio, METRIC_INFO, type CardioMetric } from '../cardio'
 import { Chart } from './Chart'
 import { CategoryFilter, groupByMuscle, SearchField, useExerciseList, type Category } from './ExercisePicker'
+import { ask } from './Dialog'
 import { Icon } from './Icon'
 import { TipsCard } from './Tips'
 import { EditSetSheet } from './WorkoutView'
@@ -128,7 +129,7 @@ export function ExerciseForm({
   }
 
   const archive = async () => {
-    if (!exercise || !confirm(t('archiveConfirm'))) return
+    if (!exercise || !(await ask(t('archiveConfirm'), { confirmLabel: t('hide') }))) return
     await db.exercises.update(exercise.id, { archived: true })
     onClose()
   }

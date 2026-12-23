@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cardioMetric, isTimed, METRIC_INFO } from '../cardio'
 import { db, type Exercise, type WorkoutSet } from '../db'
@@ -36,6 +36,7 @@ export function Sheet({
   children: ReactNode
   full?: boolean
 }) {
+  const { t } = useI18n()
   // The page behind stays put while the sheet is open.
   useEffect(() => {
     const page = document.querySelector<HTMLElement>('.scroller')
@@ -46,12 +47,24 @@ export function Sheet({
       page.style.overflow = prev
     }
   }, [])
+  // Escape closes it (keyboards, iPad).
+  const closeRef = useRef(onClose)
+  useEffect(() => {
+    closeRef.current = onClose
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('.dialog')) closeRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   return createPortal(
     <div className={`sheet-backdrop ${full ? 'full' : ''}`} onClick={onClose}>
-      <div className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
           <h2>{title}</h2>
-          <button className="icon-btn close-btn" onClick={onClose} aria-label="Close">
+          <button className="icon-btn close-btn" onClick={onClose} aria-label={t('close')}>
             <Icon name="x" size={18} />
           </button>
         </div>

@@ -4,21 +4,50 @@ import { db, type Workout } from '../db'
 import { useI18n } from '../i18n'
 import { useNav } from '../nav'
 import { exerciseName } from '../seed'
+import { ask } from './Dialog'
 import { Icon } from './Icon'
 import { setLabel } from './ui'
 
 export function HistoryView() {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const workouts = useLiveQuery(() => db.workouts.orderBy('startedAt').reverse().toArray(), [])
   if (!workouts) return null
+
+  // Grouped by month, newest first.
+  const months: { key: string; label: string; workouts: Workout[] }[] = []
+  const locale = lang === 'de' ? 'de-DE' : 'en-GB'
+  for (const w of workouts) {
+    const d = new Date(w.startedAt)
+    const key = `${d.getFullYear()}-${d.getMonth()}`
+    if (months.at(-1)?.key !== key) {
+      months.push({ key, label: d.toLocaleDateString(locale, { month: 'long', year: 'numeric' }), workouts: [] })
+    }
+    months.at(-1)!.workouts.push(w)
+  }
+
   return (
     <div className="page">
       <header className="page-head">
         <h1>{t('tabHistory')}</h1>
       </header>
-      {!workouts.length && <p className="muted">{t('historyEmpty')}</p>}
-      {workouts.map((w) => (
-        <WorkoutSummary key={w.id} workout={w} deletable />
+      {!workouts.length && (
+        <div className="empty-state">
+          <Icon name="calendar" size={28} />
+          <p className="muted">{t('historyEmpty')}</p>
+        </div>
+      )}
+      {months.map((m) => (
+        <section key={m.key} className="stack">
+          <h3 className="group-title month-title">
+            <span>{m.label}</span>
+            <span className="muted">
+              {m.workouts.filter((w) => w.endedAt).length} {t('sessions')}
+            </span>
+          </h3>
+          {m.workouts.map((w) => (
+            <WorkoutSummary key={w.id} workout={w} deletable />
+          ))}
+        </section>
       ))}
     </div>
   )
@@ -46,7 +75,7 @@ export function WorkoutSummary({ workout, deletable }: { workout: Workout; delet
   const mins = workout.endedAt ? Math.round((workout.endedAt - workout.startedAt) / 60000) : undefined
 
   const remove = async () => {
-    if (!confirm(t('discardConfirm'))) return
+    if (!(await ask(t('discardConfirm'), { confirmLabel: t('delete'), danger: true }))) return
     await db.transaction('rw', db.workouts, db.sets, async () => {
       await db.sets.where('workoutId').equals(workout.id).delete()
       await db.workouts.delete(workout.id)
@@ -67,8 +96,9 @@ export function WorkoutSummary({ workout, deletable }: { workout: Workout; delet
               t('loggedEntry')
             ) : (
               <>
-                {mins !== undefined ? `${mins} ${t('minutes')}` : t('inProgress')} · {data.groups.length}{' '}
-                {t('exercises')} · {data.sets.length} {t('sets')}
+                {mins !== undefined ? `${mins} ${t('minutes')}` : t('inProgress')} ·{' '}
+                {data.groups.length === 1 ? t('oneExercise') : t('nExercises', { n: data.groups.length })} ·{' '}
+                {data.sets.length === 1 ? t('oneSet') : t('nSets', { n: data.sets.length })}
               </>
             )}
           </div>
