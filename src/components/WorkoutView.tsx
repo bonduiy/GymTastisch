@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   activeWorkout,
   dayKey,
@@ -20,6 +20,7 @@ import { exerciseName } from '../seed'
 import { isBodyweight, judgeFirstSet, nextWeight, stepFor, usesProgression, type Verdict } from '../progression'
 import { formatWeight, fromUnit, offPoundGrid, snapToStep, toUnit, unitFor, type WeightUnit } from '../units'
 import { useSettings } from '../settings'
+import { ask } from './Dialog'
 import { ExercisePicker } from './ExercisePicker'
 import { Icon } from './Icon'
 import { StartScreen } from './Plans'
@@ -91,7 +92,7 @@ export function WorkoutView() {
     if (!count && !workout.exerciseIds.length) {
       await db.workouts.delete(workout.id)
     } else {
-      if (!confirm(t('finishConfirm'))) return
+      if (!(await ask(t('finishConfirm'), { confirmLabel: t('finish') }))) return
       await db.transaction('rw', db.workouts, db.restdays, async () => {
         await db.workouts.update(workout.id, { endedAt: workoutNow(workout) })
         // One workout per day: it replaces an entry logged for the same day, or a rest day.
@@ -112,7 +113,7 @@ export function WorkoutView() {
   }
 
   const discard = async () => {
-    if (!confirm(t('discardConfirm'))) return
+    if (!(await ask(t('discardConfirm'), { confirmLabel: t('delete'), danger: true }))) return
     await db.transaction('rw', db.workouts, db.sets, async () => {
       await db.sets.where('workoutId').equals(workout.id).delete()
       await db.workouts.delete(workout.id)
@@ -134,7 +135,11 @@ export function WorkoutView() {
 
       {workout.exerciseIds.length > 0 && (
         <>
-          <p className="muted small overview-hint">{t('overviewHint')}</p>
+          <WorkoutProgress
+            done={workout.exerciseIds.filter((id) => doneIds?.has(id)).length}
+            total={workout.exerciseIds.length}
+          />
+          {!doneIds?.size && <p className="muted small overview-hint">{t('overviewHint')}</p>}
           <ul className="list">
             {workout.exerciseIds.map((id) => (
               <ExerciseRow key={id} workout={workout} exerciseId={id} onOpen={() => open(id)} />
@@ -171,6 +176,25 @@ export function WorkoutView() {
   )
 }
 
+function WorkoutProgress({ done, total }: { done: number; total: number }) {
+  const { t } = useI18n()
+  return (
+    <div className="workout-progress">
+      <div
+        className="workout-progress-bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={done}
+        aria-label={t('exercisesDone', { done, total })}
+      >
+        <span style={{ width: `${(done / total) * 100}%` }} />
+      </div>
+      <span className="small muted">{t('exercisesDone', { done, total })}</span>
+    </div>
+  )
+}
+
 function DayLabel({ date }: { date: number }) {
   const { lang } = useI18n()
   return (
@@ -184,13 +208,17 @@ function DayLabel({ date }: { date: number }) {
 function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 15_000)
+    const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
-  const { t } = useI18n()
+  // Running clock: m:ss, from one hour on h:mm:ss.
+  const total = Math.max(0, Math.floor((now - since) / 1000))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const sec = String(total % 60).padStart(2, '0')
   return (
-    <span className="eyebrow">
-      <Icon name="clock" size={14} /> {Math.max(0, Math.floor((now - since) / 60000))} {t('minutes')}
+    <span className="eyebrow elapsed">
+      <Icon name="clock" size={14} /> {h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`}
     </span>
   )
 }
@@ -264,9 +292,33 @@ function ExerciseFocus(props: FocusProps) {
   return <StrengthFocus {...props} exercise={exercise} />
 }
 
+/** Wraps handlers so each runs once at a time: a quick double tap does not save the same set twice. */
+function useGuard() {
+  const busy = useRef(false)
+  return useCallback(
+    <A extends unknown[]>(fn: (...args: A) => Promise<void>) =>
+      async (...args: A) => {
+        if (busy.current) return
+        busy.current = true
+        try {
+          await fn(...args)
+        } finally {
+          busy.current = false
+        }
+      },
+    [],
+  )
+}
+
 /** Removes the exercise and its sets from the workout. */
-async function removeFromWorkout(workout: Workout, exerciseId: string, hasSets: boolean, confirmText: string) {
-  if (hasSets && !confirm(confirmText)) return false
+async function removeFromWorkout(
+  workout: Workout,
+  exerciseId: string,
+  hasSets: boolean,
+  confirmText: string,
+  confirmLabel: string,
+) {
+  if (hasSets && !(await ask(confirmText, { confirmLabel: confirmLabel, danger: true }))) return false
   await db.transaction('rw', db.workouts, db.sets, async () => {
     await db.sets.where({ workoutId: workout.id, exerciseId }).delete()
     await db.workouts.update(workout.id, { exerciseIds: workout.exerciseIds.filter((x) => x !== exerciseId) })
@@ -309,6 +361,7 @@ function StrengthFocus({ workout, exerciseId, onBack, exercise }: FocusProps & {
   const [pr, setPr] = useState(false)
   const [beat, setBeat] = useState<string>()
   const [suggestion, setSuggestion] = useState<{ verdict: Verdict; reps: number; weight: number; next: number }>()
+  const guard = useGuard()
 
   // Weight: today's last set, else the saved working weight, else last time.
   useEffect(() => {
@@ -339,7 +392,7 @@ function StrengthFocus({ workout, exerciseId, onBack, exercise }: FocusProps & {
   // First time ever: ask for the weight once, nothing else.
   const needsWeight = progression && !bw && exercise.workingWeight === undefined && !sets.length && !previous.length
 
-  const saveSet = async () => {
+  const saveSet = guard(async () => {
     unlockAudio()
     const best = await bestEstimate(exerciseId)
     const isFirst = sets.length === 0
@@ -382,10 +435,10 @@ function StrengthFocus({ workout, exerciseId, onBack, exercise }: FocusProps & {
         setTimeout(() => setBeat(undefined), 3500)
       }
     }
-  }
+  })
 
   const remove = async () => {
-    if (await removeFromWorkout(workout, exerciseId, sets.length > 0, t('discardConfirm'))) onBack()
+    if (await removeFromWorkout(workout, exerciseId, sets.length > 0, t('removeExerciseConfirm'), t('remove'))) onBack()
   }
 
   return (
@@ -524,6 +577,7 @@ function CardioFocus({ workout, exerciseId, onBack, exercise }: FocusProps & { e
   const [value, setValue] = useState<number>()
   const [editing, setEditing] = useState<WorkoutSet>()
   const [beat, setBeat] = useState<string>()
+  const guard = useGuard()
 
   // Start from the same round last time, else today's last round, else a sensible default.
   const setIndex = sets?.length ?? 0
@@ -538,7 +592,7 @@ function CardioFocus({ workout, exerciseId, onBack, exercise }: FocusProps & { e
   if (!sets || !previous || minutes === undefined || value === undefined) return null
   const prevTimed = previous.filter(isTimed)
 
-  const save = async () => {
+  const save = guard(async () => {
     await db.sets.add({
       id: uid(),
       workoutId: workout.id,
@@ -554,10 +608,10 @@ function CardioFocus({ workout, exerciseId, onBack, exercise }: FocusProps & { e
       setBeat(t('beatMinutes', { n: fmt(minutes - prev.minutes, lang) }))
       setTimeout(() => setBeat(undefined), 3500)
     }
-  }
+  })
 
   const remove = async () => {
-    if (await removeFromWorkout(workout, exerciseId, sets.length > 0, t('discardConfirm'))) onBack()
+    if (await removeFromWorkout(workout, exerciseId, sets.length > 0, t('removeExerciseConfirm'), t('remove'))) onBack()
   }
 
   return (
@@ -675,6 +729,7 @@ function HoldFocus({ workout, exerciseId, onBack, exercise }: FocusProps & { exe
   const [editing, setEditing] = useState<WorkoutSet>()
   const [beat, setBeat] = useState<string>()
   const beeped = useRef(false)
+  const guard = useGuard()
 
   // Extra weight: today's last set, else the saved weight, else last time, else none.
   useEffect(() => {
@@ -711,7 +766,7 @@ function HoldFocus({ workout, exerciseId, onBack, exercise }: FocusProps & { exe
   const unit = unitFor(exercise)
   const running = !!startedAt
 
-  const save = async (secs: number) => {
+  const save = guard(async (secs: number) => {
     unlockAudio()
     await db.sets.add({
       id: uid(),
@@ -734,7 +789,7 @@ function HoldFocus({ workout, exerciseId, onBack, exercise }: FocusProps & { exe
       setBeat(t('beatWeight', { kg: formatWeight(weight - prev.weight, unit, lang) }))
       setTimeout(() => setBeat(undefined), 3500)
     }
-  }
+  })
 
   const start = () => {
     unlockAudio()
@@ -759,7 +814,7 @@ function HoldFocus({ workout, exerciseId, onBack, exercise }: FocusProps & { exe
 
   const remove = async () => {
     saveHoldStart(key)
-    if (await removeFromWorkout(workout, exerciseId, sets.length > 0, t('discardConfirm'))) onBack()
+    if (await removeFromWorkout(workout, exerciseId, sets.length > 0, t('removeExerciseConfirm'), t('remove'))) onBack()
   }
 
   return (
@@ -904,7 +959,9 @@ function ProgressionPrompt({
   const w = (kg: number) => formatWeight(kg, unit, lang)
   const [value, setValue] = useState(next)
   const done = useRef(onDone)
-  done.current = onDone
+  useEffect(() => {
+    done.current = onDone
+  })
   // Without extra weight there is nothing to adjust: just say how it went.
   const infoOnly = verdict === 'keep' || (bodyweight && weight === 0)
 

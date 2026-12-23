@@ -1,12 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { dayKey, db, MAX_PLANS, uid, type Plan, type Workout } from '../db'
+import { activeWorkout, dayKey, db, MAX_PLANS, uid, type Plan, type Workout } from '../db'
 import { unlockAudio } from '../device'
 import { useI18n } from '../i18n'
 import { exerciseName } from '../seed'
 import { nextInRotation, rotateFrom } from '../rotation'
 import { useSettings } from '../settings'
 import { DAY, weekStart, weekStreak, workoutsPerWeek } from '../weeks'
+import { ask, notify } from './Dialog'
 import { ExercisePicker } from './ExercisePicker'
 import { WorkoutSummary } from './HistoryView'
 import { Icon } from './Icon'
@@ -16,12 +17,16 @@ import { ExerciseThumb, Sheet } from './ui'
 export async function startWorkout(plan?: Plan, day?: Date) {
   unlockAudio()
   const now = Date.now()
-  await db.workouts.add({
-    id: uid(),
-    startedAt: day ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), 18).getTime() : now,
-    trackedAt: day ? now : undefined,
-    exerciseIds: plan ? [...plan.exerciseIds] : [],
-    planId: plan?.id,
+  await db.transaction('rw', db.workouts, async () => {
+    // A quick double tap must not open a second workout next to the first.
+    if (await activeWorkout()) return
+    await db.workouts.add({
+      id: uid(),
+      startedAt: day ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), 18).getTime() : now,
+      trackedAt: day ? now : undefined,
+      exerciseIds: plan ? [...plan.exerciseIds] : [],
+      planId: plan?.id,
+    })
   })
 }
 
@@ -396,6 +401,10 @@ function LogPastSheet({
 
   // Open a finished workout again to change it; its clock continues where it ended.
   const reopen = async (w: Workout) => {
+    if (await activeWorkout()) {
+      notify(t('finishCurrentFirst'), 'error')
+      return onClose()
+    }
     const trackedAt = isToday && !w.trackedAt ? undefined : Date.now() - ((w.endedAt ?? w.startedAt) - w.startedAt)
     await db.workouts.update(w.id, { endedAt: undefined, trackedAt })
     onClose()
@@ -497,7 +506,7 @@ function PlanEditor({ plan, count, onClose }: { plan?: Plan; count: number; onCl
   }
 
   const remove = async () => {
-    if (!plan || !confirm(t('deleteDayConfirm'))) return
+    if (!plan || !(await ask(t('deleteDayConfirm'), { confirmLabel: t('delete'), danger: true }))) return
     await db.plans.delete(plan.id)
     onClose()
   }

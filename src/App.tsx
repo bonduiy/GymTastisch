@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { DialogHost } from './components/Dialog'
 import { ExerciseDetail, ExercisesView } from './components/ExercisesView'
 import { HistoryView } from './components/HistoryView'
 import { Icon, type IconName } from './components/Icon'
@@ -89,6 +90,7 @@ export default function App() {
         <RestContext.Provider value={restCtx}>
           <NavContext.Provider value={nav}>
             <UpdateBanner />
+            <DialogHost />
             <div className="scroller">
               <main className={rest ? 'with-rest' : ''}>
                 {ready && (

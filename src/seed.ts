@@ -76,14 +76,17 @@ const BUILTINS: [string, MuscleGroup][] = [
 ]
 
 /** Adds any built-in exercises that are missing (first launch, or new ones in an update). */
-export async function seedExercises() {
-  const existing = new Set((await db.exercises.toArray()).map((e) => e.builtin).filter(Boolean))
-  const missing = BUILTINS.filter(([key]) => !existing.has(key))
-  if (!missing.length) return
-  const now = Date.now()
-  await db.exercises.bulkAdd(
-    missing.map(([key, group], i) => ({ id: `builtin-${key}`, builtin: key, group, createdAt: now + i })),
-  )
+export function seedExercises() {
+  // One transaction, so two calls at the same time (two tabs, a double start) can't add the same exercise twice.
+  return db.transaction('rw', db.exercises, async () => {
+    const existing = new Set((await db.exercises.toArray()).map((e) => e.builtin).filter(Boolean))
+    const missing = BUILTINS.filter(([key]) => !existing.has(key))
+    if (!missing.length) return
+    const now = Date.now()
+    await db.exercises.bulkAdd(
+      missing.map(([key, group], i) => ({ id: `builtin-${key}`, builtin: key, group, createdAt: now + i })),
+    )
+  })
 }
 
 export const exerciseName = (e: Exercise | undefined, t: T) =>
