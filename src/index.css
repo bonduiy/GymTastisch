@@ -2433,28 +2433,6 @@ select {
   font-size: 13px;
 }
 
-/* ---------- Rotation ---------- */
-.rotation {
-  display: flex;
-  gap: 4px;
-  margin: 2px 0 2px;
-}
-
-.rotation-seg {
-  flex: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--surface-3);
-}
-
-.rotation-seg.past {
-  background: color-mix(in srgb, var(--accent-ink) 40%, var(--surface-3));
-}
-
-.rotation-seg.now {
-  background: var(--accent-ink);
-}
-
 .next-tag {
   margin-left: 8px;
   padding: 2px 7px;
@@ -2976,4 +2954,25 @@ h1 {
 
 .elapsed {
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Recovery of the suggested session ---------- */
+.recovery {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recovery-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.recovery-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-ink);
 }

@@ -4,8 +4,8 @@ A simple, free workout tracker that runs in the browser and installs on your pho
 
 ## Features
 
-- **Guided setup:** create your training days on first launch, then see which day is up next
-- **Training days in rotation:** save up to 7 days (e.g. "Day 1" or "Push") with a fixed set of exercises. They come up in your chosen order, whichever weekday you train, and any day can be started with one tap
+- **Guided setup:** create your sessions on first launch, then see which one is up next
+- **Sessions, not weekdays:** save up to 7 sessions (e.g. "Push", "Pull", "Legs") with a fixed set of exercises. The app suggests the session whose main muscles have rested longest, so you can skip or swap freely; any session starts with one tap
 - **Week overview:** tap a day of the current week to add a workout afterwards or mark it as a rest day
 - **Progressive overload:** your first set decides the weight for next time, based on your target rep range (default 8–12). The suggested change is about 5 % of the load, rounded to the exercise's weight step
 - **Weight steps per exercise** to match plates or machine stacks (1 kg by default), and bodyweight exercises with optional added weight
